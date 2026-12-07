@@ -4,7 +4,8 @@ services:
     name: flash-express-api
     runtime: node
     region: frankfurt
-    plan: starter
+    # Free instances sleep when idle (first request ~30s). Upgrade on purpose, not through a Blueprint sync.
+    plan: free
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @flash/shared build && pnpm --filter @flash/api build && pnpm --filter @flash/api db:deploy
     startCommand: pnpm --filter @flash/api start
     healthCheckPath: /api/health
