@@ -1,0 +1,79 @@
+/*
+ * FLASH design tokens. Each app imports Tailwind first, then this file:
+ *   @import "tailwindcss";
+ *   @import "@flash/ui/styles.css";
+ *   @source "../../../packages/ui/src";
+ */
+@import '@fontsource/ibm-plex-sans-arabic/400.css';
+@import '@fontsource/ibm-plex-sans-arabic/500.css';
+@import '@fontsource/ibm-plex-sans-arabic/600.css';
+@import '@fontsource/ibm-plex-sans-arabic/700.css';
+
+@theme {
+  --font-sans: 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand yellow, sampled from the FLASH logo. Used as a fill with black text — never as text on white. */
+  --color-brand: #cef70d;
+  --color-brand-hover: #bfe600;
+  --color-brand-soft: #f6fdd0;
+  --color-brand-ink: #3d4a00;
+
+  /* Black & neutrals */
+  --color-ink: #0b0b0b;
+  --color-ink-2: #3a3a3a;
+  --color-muted: #6f6f6b;
+  --color-subtle: #9a9a95;
+  --color-line: #e8e8e4;
+  --color-line-strong: #d4d4cf;
+  --color-canvas: #ffffff;
+  --color-wash: #f7f7f5;
+
+  /* Status tones */
+  --color-info: #1d4ed8;
+  --color-info-soft: #eef3ff;
+  --color-success: #15803d;
+  --color-success-soft: #ecfbf1;
+  --color-warning: #a35a00;
+  --color-warning-soft: #fff6e5;
+  --color-danger: #c0262d;
+  --color-danger-soft: #fff0f0;
+
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 1px rgb(0 0 0 / 0.02);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.18);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    font-feature-settings: 'tnum' 1;
+  }
+  /* Numbers, links and codes stay left-to-right inside Arabic text. */
+  .ltr {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+}
+
+@utility safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}

@@ -1,14 +1,22 @@
 import 'reflect-metadata'
-import 'dotenv/config'
-import { ValidationPipe } from '@nestjs/common'
-import { NestFactory } from '@nestjs/core'
-import { AppModule } from './app.module'
+import { existsSync } from 'node:fs'
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule)
-  app.setGlobalPrefix('api')
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
-  app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',').map((value) => value.trim()) || ['http://localhost:5174'], credentials: true })
-  await app.listen(Number(process.env.PORT || 3000))
-}
-bootstrap()
+if (existsSync('.env')) process.loadEnvFile('.env')
+
+const { NestFactory } = await import('@nestjs/core')
+const { default: cookieParser } = await import('cookie-parser')
+const { default: helmet } = await import('helmet')
+const { AppModule } = await import('./app.module.js')
+const { config } = await import('./config.js')
+
+const app = await NestFactory.create(AppModule, { cors: false })
+app.setGlobalPrefix('api')
+app.use(helmet())
+app.use(cookieParser())
+if (config.CORS_ORIGINS.length) app.enableCors({ origin: config.CORS_ORIGINS, credentials: true })
+app.enableShutdownHooks()
+// Vercel and Render sit in front of the API; trust their X-Forwarded-For so rate limits apply per customer.
+app.getHttpAdapter().getInstance().set('trust proxy', config.TRUST_PROXY_HOPS)
+
+await app.listen(config.PORT)
+console.log(`FLASH API listening on :${config.PORT}`)

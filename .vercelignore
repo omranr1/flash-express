@@ -1,7 +1,0 @@
-node_modules
-.npm-cache
-apps/api/dist
-packages/database/node_modules
-.env
-.env.*
-!.env.example

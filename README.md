@@ -1,31 +1,66 @@
-# FLASH Express
+# FLASH Express — «اشتريلي»
 
-واجهة responsive مبنية بـ React + TypeScript + Vite، مستوحاة من التصميم المرفق: dark mode، أخضر FLASH، RTL، وبنية Mobile First.
+خدمة وسيط شراء من **Taobao / Tmall / 1688** إلى ليبيا. الزبون يلصق الرابط، فلاش تسعّر بالدينار، الزبون يدفع من محفظته، وفلاش تشتري وتشحن.
 
-## التشغيل
+| المجلد | ماذا فيه | التقنية |
+|---|---|---|
+| `apps/api` | الخادم وقاعدة البيانات | NestJS 12 · Prisma 7 · PostgreSQL |
+| `apps/web` | تطبيق الزبون (PWA) | React 19 · Vite 8 · Tailwind 4 · React Router 8 · TanStack Query |
+| `apps/admin` | لوحة التحكم | نفس تقنيات تطبيق الزبون |
+| `packages/shared` | منطق مشترك: التسعير، الحالات، التحقق، الأنواع | TypeScript · Zod 4 · decimal.js |
+| `packages/ui` | مكوّنات الواجهة والهوية | React · Tailwind |
 
-```bash
-npm install
-npm run dev
-```
+الهوية: أصفر فلاش `#CEF70D` (من الشعار) مع الأسود، وخلفيات بيضاء. خط IBM Plex Sans Arabic محمّل محلياً.
 
-```bash
-npm run build
-```
-
-الشاشات الحالية: لوحة العميل، تتبع الطلبات، الشحن الدولي، المحفظة، الملف الشخصي، ونموذج «اطلب لي». التطبيق يستخدم جلسات دخول آمنة عبر Cookie HttpOnly، وواجهة API مبنية بـ NestJS وPrisma متصلة بـ Supabase/PostgreSQL. تم تجهيز manifest للتثبيت كتطبيق PWA.
-
-## قاعدة البيانات
-
-تم تجهيز Prisma Schema لـ PostgreSQL/Supabase داخل `packages/database/prisma/schema.prisma`.
-
-بعد وضع بيانات Supabase في `packages/database/.env` شغّل:
+## التشغيل محلياً
 
 ```bash
-npm install
-npm run db:generate
-npm run db:validate
-npm run db:migrate
+corepack enable                       # يفعّل pnpm
+pnpm install
+pnpm db:up                            # PostgreSQL عبر Docker (أو استخدم رابط Supabase)
+cp apps/api/.env.example apps/api/.env   # ثم اكتب JWT_SECRET و ADMIN_PHONE و ADMIN_PASSWORD
+pnpm db:migrate                       # ينشئ الجداول
+pnpm --filter @flash/api build && pnpm db:seed   # الإعدادات الافتراضية + أول حساب مدير
+pnpm dev                              # API :3000 · الزبون :5173 · الإدارة :5174
 ```
 
-لا تضع بيانات Supabase أو كلمات المرور داخل Git.
+الفحوصات:
+
+```bash
+pnpm typecheck      # كل المشروع
+pnpm test           # اختبارات التسعير والروابط والهواتف والحالات
+pnpm test:e2e       # رحلة طلب كاملة على API شغّال (ADMIN_USERNAME أو ADMIN_PHONE مع ADMIN_PASSWORD مطلوبة) — لا تشغّلها على الإنتاج
+```
+
+## كيف يعمل الطلب
+
+```
+PENDING_QUOTE → QUOTED → PAID → PURCHASED → SELLER_SHIPPED
+   ├─ شحن فلاش:   → AT_CHINA_WAREHOUSE → (إدخال الوزن) AWAITING_SHIPPING_PAYMENT → SHIPPING_PAID → IN_TRANSIT → ARRIVED_LIBYA → DELIVERED
+   └─ وكيل الزبون: → DELIVERED (وصل لمخزن وكيله)
+CANCELLED ممكن من أي مرحلة غير منتهية (الزبون قبل الدفع فقط، الإدارة دائماً مع استرجاع تلقائي)
+```
+
+**التسعير** (`packages/shared/src/pricing.ts`):
+`الإجمالي = (Σ سعر القطعة × الكمية + شحن داخلي لكل بائع + max(نسبة الربح × المنتجات، أقل ربح)) × صرف اليوان`
+والشحن الدولي = `max(الوزن، أقل وزن للشركة) × سعر الكيلو بالدولار × صرف الدولار`.
+كل الأرقام تُحفظ مع الطلب لحظة التسعير، فتغيير الإعدادات لاحقاً لا يغيّر طلبات قديمة.
+
+**المحفظة**: سجل حركات لا يُعدّل (`WalletTransaction`). كل خصم يتحقق من الرصيد ويطبّقه في عملية واحدة، فالضغط المزدوج أو موظفان في نفس اللحظة لا يخصمان مرتين (مختبَر في `test:e2e`).
+
+## الأمان
+
+- كلمات المرور بـ Argon2، والجلسة في Cookie `HttpOnly` — منفصلة للزبون (`fx_customer`) وللإدارة (`fx_admin`).
+- إعادة تعيين كلمة المرور أو إيقاف الحساب يُخرج المستخدم من كل أجهزته.
+- حد لمحاولات الدخول والتسجيل لكل عنوان IP، ويُقفل الحساب 15 دقيقة بعد 5 كلمات مرور خاطئة (تعيين كلمة مرور جديدة من اللوحة يفتحه فوراً).
+- كل مدخل يُتحقق منه بنفس مخطط Zod في الواجهة والخادم.
+- الإيصالات صور/PDF حتى 5MB، يُحدَّد نوعها من محتوى الملف لا من اسمه، ويراها صاحبها والإدارة فقط.
+
+## النشر
+
+> **قاعدة بيانات جديدة إلزامية.** النسخة القديمة من التطبيق تستخدم جداول بنفس الأسماء (`User` و `Wallet`...)، فالنشر على قاعدتها يفشل. أنشئ مشروع Supabase جديداً واترك القديم كنسخة احتياطية.
+>
+> **قبل استقبال أول زبون** من لوحة التحكم: سعر صرف اليوان والدولار الحقيقي (القيم الافتراضية أمثلة فقط)، نسبة الربح، شركة شحن، طريقة دفع، رقم الدعم، عنوان مخزن الصين، والشروط.
+
+- **API** على Render: `render.yaml` (المتغيرات: `DATABASE_URL` و `DIRECT_URL` من Supabase، و `JWT_SECRET` يتولد تلقائياً). بعد أول نشر شغّل `pnpm db:seed` مرة واحدة مع `ADMIN_PHONE` و `ADMIN_PASSWORD` (و`ADMIN_USERNAME` اختياري للدخول باسم مستخدم).
+- **تطبيق الزبون** و**لوحة التحكم**: مشروعان على Vercel، الـ Root Directory لكل واحد هو `apps/web` و `apps/admin`. كل منهما يمرر `/api` إلى Render، فالـ Cookies تعمل بدون CORS.

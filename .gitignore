@@ -1,9 +1,10 @@
 node_modules/
 dist/
-.npm-cache/
+*.tsbuildinfo
 .env
 .env.*
 !.env.example
-
+apps/api/src/generated/
 .vercel
-*.tsbuildinfo
+.DS_Store
+coverage/

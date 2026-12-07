@@ -1,0 +1,292 @@
+// FLASH Express — "اشتريلي" buy-for-me platform.
+// Money: LYD amounts are Decimal(14,3); CNY/USD prices Decimal(14,2); rates Decimal(14,6).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum RequestStatus {
+  PENDING_QUOTE
+  QUOTED
+  PAID
+  PURCHASED
+  SELLER_SHIPPED
+  AT_CHINA_WAREHOUSE
+  AWAITING_SHIPPING_PAYMENT
+  SHIPPING_PAID
+  IN_TRANSIT
+  ARRIVED_LIBYA
+  DELIVERED
+  CANCELLED
+}
+
+enum ShippingMode {
+  FLASH
+  OWN_AGENT
+}
+
+enum ProductSource {
+  TAOBAO
+  TMALL
+  ALIBABA_1688
+}
+
+enum TopUpStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum WalletTxType {
+  TOP_UP
+  ORDER_PAYMENT
+  SHIPPING_PAYMENT
+  PRICE_ADJUSTMENT
+  REFUND
+  MANUAL_CREDIT
+  MANUAL_DEBIT
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(80)
+  phone        String   @unique @db.VarChar(20)
+  /// Staff only: an easier sign-in name for the admin panel.
+  username     String?  @unique @db.VarChar(30)
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  /// Bumped on password reset / deactivation to invalidate existing sessions.
+  tokenVersion Int      @default(0)
+  /// Consecutive wrong passwords; reset on success. Locks the account temporarily (see AuthService).
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  wallet        Wallet?
+  requests      BuyRequest[]
+  topUps        TopUpRequest[]  @relation("TopUpCustomer")
+  reviewedTopUps TopUpRequest[] @relation("TopUpReviewer")
+  events        RequestEvent[]
+  walletActions WalletTransaction[] @relation("TxActor")
+
+  @@index([role, createdAt])
+}
+
+model Wallet {
+  id           String              @id @default(uuid()) @db.Uuid
+  userId       String              @unique @db.Uuid
+  user         User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  balance      Decimal             @default(0) @db.Decimal(14, 3)
+  transactions WalletTransaction[]
+  updatedAt    DateTime            @updatedAt
+}
+
+/// Append-only ledger. `amount` is signed: credits positive, debits negative.
+model WalletTransaction {
+  id           String       @id @default(uuid()) @db.Uuid
+  walletId     String       @db.Uuid
+  wallet       Wallet       @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  type         WalletTxType
+  amount       Decimal      @db.Decimal(14, 3)
+  balanceAfter Decimal      @db.Decimal(14, 3)
+  note         String?      @db.VarChar(300)
+  requestId    String?      @db.Uuid
+  request      BuyRequest?  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  topUpId      String?      @unique @db.Uuid
+  topUp        TopUpRequest? @relation(fields: [topUpId], references: [id], onDelete: Restrict)
+  actorId      String?      @db.Uuid
+  actor        User?        @relation("TxActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now())
+
+  @@index([walletId, createdAt])
+  @@index([requestId])
+  @@index([type, createdAt])
+}
+
+model PaymentMethod {
+  id        String         @id @default(uuid()) @db.Uuid
+  name      String         @db.VarChar(120)
+  details   String         @db.VarChar(1000)
+  isActive  Boolean        @default(true)
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  topUps    TopUpRequest[]
+}
+
+model TopUpRequest {
+  id           String         @id @default(uuid()) @db.Uuid
+  number       Int            @unique @default(autoincrement())
+  userId       String         @db.Uuid
+  user         User           @relation("TopUpCustomer", fields: [userId], references: [id], onDelete: Restrict)
+  methodId     String         @db.Uuid
+  method       PaymentMethod  @relation(fields: [methodId], references: [id], onDelete: Restrict)
+  amount       Decimal        @db.Decimal(14, 3)
+  status       TopUpStatus    @default(PENDING)
+  note         String?        @db.VarChar(500)
+  receiptId    String         @unique @db.Uuid
+  receipt      StoredFile     @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  reviewedById String?        @db.Uuid
+  reviewedBy   User?          @relation("TopUpReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  rejectReason String?        @db.VarChar(300)
+  transaction  WalletTransaction?
+  createdAt    DateTime       @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Small uploads (payment receipts). Kept in the database so the API stays stateless.
+model StoredFile {
+  id        String        @id @default(uuid()) @db.Uuid
+  ownerId   String        @db.Uuid
+  mimeType  String        @db.VarChar(100)
+  size      Int
+  data      Bytes
+  createdAt DateTime      @default(now())
+  topUp     TopUpRequest?
+}
+
+model ShippingCompany {
+  id            String       @id @default(uuid()) @db.Uuid
+  name          String       @db.VarChar(120)
+  pricePerKgUsd Decimal      @db.Decimal(14, 2)
+  costPerKgUsd  Decimal      @default(0) @db.Decimal(14, 2)
+  minWeightKg   Decimal      @default(0) @db.Decimal(10, 3)
+  estimatedDays String?      @db.VarChar(40)
+  notes         String?      @db.VarChar(500)
+  isActive      Boolean      @default(true)
+  sortOrder     Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  requests      BuyRequest[]
+}
+
+/// Single row (id = 1) holding pricing rules and texts editable from the dashboard.
+model Settings {
+  id                         Int      @id @default(1)
+  marginPercent              Decimal  @db.Decimal(5, 2)
+  minProfitCny               Decimal  @db.Decimal(14, 2)
+  defaultDomesticShippingCny Decimal  @db.Decimal(14, 2)
+  cnyToLyd                   Decimal  @db.Decimal(14, 6)
+  usdToLyd                   Decimal  @db.Decimal(14, 6)
+  quoteValidityHours         Int
+  supportPhone               String?  @db.VarChar(40)
+  chinaWarehouseAddress      String?  @db.VarChar(1000)
+  terms                      String
+  updatedAt                  DateTime @updatedAt
+}
+
+model BuyRequest {
+  id                String          @id @default(uuid()) @db.Uuid
+  number            Int             @unique @default(autoincrement())
+  userId            String          @db.Uuid
+  user              User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status            RequestStatus   @default(PENDING_QUOTE)
+
+  shippingMode      ShippingMode
+  shippingCompanyId String?         @db.Uuid
+  shippingCompany   ShippingCompany? @relation(fields: [shippingCompanyId], references: [id], onDelete: Restrict)
+  agentName         String?         @db.VarChar(120)
+  agentCode         String?         @db.VarChar(120)
+
+  note              String?         @db.VarChar(1000)
+  /// Message from Flash to the customer (shown on the request page).
+  adminNote         String?         @db.VarChar(1000)
+
+  // Quote snapshot — rules are frozen at quote time so later setting changes never alter it.
+  marginPercent       Decimal?      @db.Decimal(5, 2)
+  minProfitCny        Decimal?      @db.Decimal(14, 2)
+  cnyToLyd            Decimal?      @db.Decimal(14, 6)
+  productsCny         Decimal?      @db.Decimal(14, 2)
+  domesticShippingCny Decimal?      @db.Decimal(14, 2)
+  profitCny           Decimal?      @db.Decimal(14, 2)
+  totalLyd            Decimal?      @db.Decimal(14, 3)
+  quotedAt            DateTime?
+  quoteExpiresAt      DateTime?
+  termsAcceptedAt     DateTime?
+  paidAt              DateTime?
+
+  // International shipping (FLASH mode only).
+  weightKg              Decimal?    @db.Decimal(10, 3)
+  chargeableKg          Decimal?    @db.Decimal(10, 3)
+  shippingPricePerKgUsd Decimal?    @db.Decimal(14, 2)
+  usdToLyd              Decimal?    @db.Decimal(14, 6)
+  shippingLyd           Decimal?    @db.Decimal(14, 3)
+  shippingPaidAt        DateTime?
+
+  cancelReason      String?         @db.VarChar(300)
+
+  items        BuyRequestItem[]
+  sellers      RequestSeller[]
+  events       RequestEvent[]
+  transactions WalletTransaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+}
+
+model RequestSeller {
+  id                  String           @id @default(uuid()) @db.Uuid
+  requestId           String           @db.Uuid
+  request             BuyRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  name                String           @db.VarChar(120)
+  domesticShippingCny Decimal          @db.Decimal(14, 2)
+  trackingNumber      String?          @db.VarChar(100)
+  items               BuyRequestItem[]
+
+  @@unique([requestId, name])
+}
+
+model BuyRequestItem {
+  id               String         @id @default(uuid()) @db.Uuid
+  requestId        String         @db.Uuid
+  request          BuyRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  sellerId         String?        @db.Uuid
+  seller           RequestSeller? @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  position         Int
+  url              String         @db.VarChar(2000)
+  source           ProductSource
+  title            String?        @db.VarChar(200)
+  variant          String?        @db.VarChar(200)
+  quantity         Int
+  /// Price the customer saw on the page (optional, used for the estimate only).
+  customerPriceCny Decimal?       @db.Decimal(14, 2)
+  /// Price confirmed by Flash when quoting.
+  unitPriceCny     Decimal?       @db.Decimal(14, 2)
+  note             String?        @db.VarChar(500)
+
+  @@index([requestId, position])
+}
+
+/// Timeline of a request: one row per status change or notable action.
+model RequestEvent {
+  id        String        @id @default(uuid()) @db.Uuid
+  requestId String        @db.Uuid
+  request   BuyRequest    @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  status    RequestStatus
+  note      String?       @db.VarChar(500)
+  actorId   String?       @db.Uuid
+  actor     User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt DateTime      @default(now())
+
+  @@index([requestId, createdAt])
+}

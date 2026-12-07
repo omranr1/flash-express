@@ -1,36 +1,22 @@
 {
   "name": "flash-express",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "type-check": "tsc --noEmit",
-    "lint": "tsc --noEmit",
-    "db:generate": "npm --workspace @flash/database run db:generate",
-    "db:validate": "npm --workspace @flash/database run db:validate",
-    "db:migrate": "npm --workspace @flash/database run db:migrate",
-    "db:deploy": "npm --workspace @flash/database run db:deploy",
-    "db:studio": "npm --workspace @flash/database run db:studio",
-    "api:dev": "npm --workspace @flash/api run dev",
-    "api:build": "npm --workspace @flash/api run build",
-    "api:type-check": "npm --workspace @flash/api run type-check"
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24"
   },
-  "dependencies": {
-    "@vitejs/plugin-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "vite": "latest"
+  "scripts": {
+    "dev": "pnpm --filter @flash/shared build && pnpm --parallel --filter @flash/shared --filter @flash/api --filter @flash/web --filter @flash/admin dev",
+    "build": "pnpm --filter @flash/shared build && pnpm --filter @flash/api --filter @flash/web --filter @flash/admin build",
+    "typecheck": "pnpm --filter @flash/shared build && pnpm -r typecheck",
+    "test": "pnpm --filter @flash/shared test",
+    "db:up": "docker compose up -d db",
+    "db:migrate": "pnpm --filter @flash/api db:migrate",
+    "db:seed": "pnpm --filter @flash/api db:seed",
+    "test:e2e": "node apps/api/test/e2e.mjs"
   },
   "devDependencies": {
-    "@nestjs/cli": "^11.0.24",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "typescript": "^5.9.3"
+    "typescript": "6.0.3"
   }
 }
